@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import timezone
 from html import escape
 from typing import Any
@@ -107,8 +108,150 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 .cost-total .value { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
 .cost-table .note { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .footnote { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+.live-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 2px 8px;
+            border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 11px; font-weight: 700;
+            letter-spacing: 0; text-transform: none; vertical-align: middle; }
+.live-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
+.live-tag.live-on .dot { animation: pulse 1.6s infinite; }
+.live-tag.off { background: #f1f5f9; color: #64748b; }
+.live-tag.off .dot { background: #94a3b8; animation: none; }
+@keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.35; } 100% { opacity: 1; } }
+.events { display: grid; gap: 0; max-height: 260px; overflow-y: auto; }
+.event { display: grid; grid-template-columns: 86px 10px 1fr; gap: 10px; align-items: baseline;
+         padding: 7px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+.event:last-child { border-bottom: 0; }
+.event-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.event-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; align-self: center; }
+.event-dot.kind-lead { background: #2563eb; }
+.event-dot.kind-source { background: #7c3aed; }
+.event-dot.kind-apollo { background: #0891b2; }
+.event-dot.kind-draft { background: #d97706; }
+.event-dot.kind-send { background: #16a34a; }
+.event-dot.kind-crm { background: #059669; }
+.event-dot.kind-reply { background: #db2777; }
+.event-dot.kind-error { background: #dc2626; }
+.event-msg { overflow-wrap: anywhere; }
+.live-empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
+.link-btn { background: none; border: 0; padding: 0; color: #166534; text-decoration: underline;
+            font: inherit; font-weight: 600; cursor: pointer; }
 @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
                            main { padding: 20px 14px 48px; } }
+"""
+
+LIVE_SCRIPT = """
+(function () {
+  var state = __STATE__;
+  var eventsEl = document.getElementById('live-events');
+  var statusEl = document.getElementById('live-status');
+  var labelEl = document.getElementById('live-label');
+  var changesEl = document.getElementById('live-changes');
+
+  function money(v) { return v ? '$' + Number(v).toFixed(4) : '$0.00'; }
+  function credits(v) { return v ? String(Number(v)) : '\\u2014'; }
+  function clock(iso) { return String(iso).slice(11, 19) + ' UTC'; }
+
+  function setText(id, value) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = value;
+  }
+
+  function renderEvents(events) {
+    if (!eventsEl) return;
+    eventsEl.textContent = '';
+    if (!events || !events.length) {
+      var empty = document.createElement('div');
+      empty.className = 'live-empty';
+      empty.textContent = 'No activity yet. Run discovery or the demo to see live steps here.';
+      eventsEl.appendChild(empty);
+      return;
+    }
+    events.forEach(function (ev) {
+      var row = document.createElement('div');
+      row.className = 'event';
+      var time = document.createElement('span');
+      time.className = 'event-time';
+      time.textContent = clock(ev.at);
+      var dot = document.createElement('span');
+      dot.className = 'event-dot kind-' + String(ev.kind || 'info');
+      var msg = document.createElement('span');
+      msg.className = 'event-msg';
+      msg.textContent = ev.message;
+      row.appendChild(time);
+      row.appendChild(dot);
+      row.appendChild(msg);
+      eventsEl.appendChild(row);
+    });
+  }
+
+  function renderCosts(costs) {
+    if (!costs) return;
+    var body = document.getElementById('cost-rows');
+    if (body && costs.providers) {
+      body.textContent = '';
+      costs.providers.forEach(function (p) {
+        var tr = document.createElement('tr');
+        var tdLabel = document.createElement('td');
+        var strong = document.createElement('strong');
+        strong.textContent = p.label;
+        tdLabel.appendChild(strong);
+        var note = document.createElement('span');
+        note.className = 'note';
+        note.textContent = p.note || '';
+        tdLabel.appendChild(note);
+        var tdCalls = document.createElement('td');
+        tdCalls.className = 'num';
+        tdCalls.textContent = String(p.calls);
+        var tdCredits = document.createElement('td');
+        tdCredits.className = 'num';
+        tdCredits.textContent = credits(p.credits);
+        var tdCost = document.createElement('td');
+        tdCost.className = 'num';
+        tdCost.textContent = money(p.cost_usd);
+        tr.appendChild(tdLabel);
+        tr.appendChild(tdCalls);
+        tr.appendChild(tdCredits);
+        tr.appendChild(tdCost);
+        body.appendChild(tr);
+      });
+    }
+    setText('cost-total', money(costs.total_usd));
+  }
+
+  function render(data) {
+    var stats = data.stats || {};
+    setText('kpi-pending', String(stats.pending || 0));
+    setText('kpi-sent', String(stats.sent || 0));
+    setText('kpi-replies', String(stats.replies || 0));
+    setText('kpi-spend', money(stats.total_usd));
+    renderEvents(data.events || []);
+    renderCosts(data.costs || {});
+    if (changesEl && (stats.pending !== state.pending || stats.sent !== state.sent || stats.replies !== state.replies)) {
+      changesEl.hidden = false;
+    }
+  }
+
+  function mark(ok) {
+    if (!statusEl) return;
+    statusEl.classList.toggle('off', !ok);
+    statusEl.classList.toggle('live-on', ok);
+    if (labelEl) labelEl.textContent = ok ? 'Live' : 'Reconnecting';
+  }
+
+  async function tick() {
+    try {
+      var res = await fetch('/api/live', { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
+      if (!res.ok) throw new Error('bad status');
+      render(await res.json());
+      mark(true);
+    } catch (err) {
+      mark(false);
+    }
+  }
+
+  setInterval(function () { if (!document.hidden) tick(); }, 3000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+  mark(true);
+})();
 """
 
 
@@ -268,6 +411,29 @@ def _sent_section(rows: list[tuple[Message, Lead]]) -> str:
     )
 
 
+def _event_time(value: str) -> str:
+    return f"{value[11:19]} UTC" if len(value) >= 19 else value
+
+
+def _events_html(events: list[dict[str, Any]]) -> str:
+    if not events:
+        return (
+            "<div class='live-empty'>No activity yet. "
+            "Run discovery or the demo to see live steps here.</div>"
+        )
+    rows = []
+    for event in events:
+        kind = escape(str(event.get("kind") or "info"))
+        rows.append(
+            "<div class='event'>"
+            f"<span class='event-time'>{escape(_event_time(str(event.get('at') or '')))}</span>"
+            f"<span class='event-dot kind-{kind}'></span>"
+            f"<span class='event-msg'>{escape(str(event.get('message') or ''))}</span>"
+            "</div>"
+        )
+    return "".join(rows)
+
+
 def _costs_section(usage: dict[str, Any]) -> str:
     pricing = usage.get("pricing", {})
     rows = []
@@ -289,13 +455,13 @@ def _costs_section(usage: dict[str, Any]) -> str:
         "<div class='cost-head'>"
         "<div><h2>Estimated API spend</h2>"
         "<p class='meta'>Calls made since the app started.</p></div>"
-        f"<div class='cost-total'><div class='value'>{escape(_money(usage['total_usd']))}</div>"
+        f"<div class='cost-total'><div class='value' id='cost-total'>{escape(_money(usage['total_usd']))}</div>"
         "<div class='meta'>estimated total</div></div>"
         "</div>"
         "<div class='table-wrap'><table class='cost-table'>"
         "<thead><tr><th>API</th><th class='num'>Calls</th>"
         "<th class='num'>Credits</th><th class='num'>Est. cost</th></tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody>"
+        f"<tbody id='cost-rows'>{''.join(rows)}</tbody>"
         "</table></div>"
         "<p class='footnote'>Estimates at list prices: Tavily $"
         f"{tavily:g} per credit, Apollo ${apollo:g} per credit. "
@@ -309,6 +475,7 @@ def _render(
     session: Session,
     *,
     usage: dict[str, Any] | None = None,
+    activity: list[dict[str, Any]] | None = None,
     notice: str | None = None,
     error: str | None = None,
 ) -> HTMLResponse:
@@ -368,6 +535,7 @@ def _render(
         "providers": [],
         "pricing": {},
     }
+    events = activity or []
 
     parts: list[str] = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -380,6 +548,11 @@ def _render(
         f"Every email goes to {escape(FIXED_RECIPIENT)}.</p>",
         "</header>",
     ]
+    parts.append(
+        "<div class='notice' id='live-changes' hidden>New activity arrived. "
+        "<button class='link-btn' type='button' onclick='window.location.reload()'>"
+        "Reload dashboard</button> to see new cards.</div>"
+    )
     if notice:
         parts.append(f"<div class='notice'>{escape(notice)}</div>")
     if error:
@@ -390,24 +563,33 @@ def _render(
         "<section class='kpis'>"
         "<div class='kpi'>"
         "<div class='label'>Waiting for review</div>"
-        f"<div class='value'>{len(pending)}</div>"
+        f"<div class='value' id='kpi-pending'>{len(pending)}</div>"
         f"<div class='hint'>{escape(pending_hint)}</div>"
         "</div>"
         "<div class='kpi'>"
         "<div class='label'>Sent</div>"
-        f"<div class='value'>{sent_count}</div>"
+        f"<div class='value' id='kpi-sent'>{sent_count}</div>"
         "<div class='hint'>approved emails sent</div>"
         "</div>"
         "<div class='kpi'>"
         "<div class='label'>Prospect replies</div>"
-        f"<div class='value'>{inbound_count}</div>"
+        f"<div class='value' id='kpi-replies'>{inbound_count}</div>"
         "<div class='hint'>answered by the agent</div>"
         "</div>"
         "<div class='kpi'>"
         "<div class='label'>API spend</div>"
-        f"<div class='value'>{escape(_money(usage['total_usd']))}</div>"
+        f"<div class='value' id='kpi-spend'>{escape(_money(usage['total_usd']))}</div>"
         "<div class='hint'>estimated so far</div>"
         "</div>"
+        "</section>"
+    )
+
+    parts.append(
+        "<h3 class='section'>Live activity"
+        "<span class='live-tag live-on' id='live-status'><span class='dot'></span>"
+        "<span id='live-label'>Live</span></span></h3>"
+        "<section class='card' id='live-panel'>"
+        f"<div class='events' id='live-events'>{_events_html(events)}</div>"
         "</section>"
     )
 
@@ -440,6 +622,10 @@ def _render(
             parts.append(_reply_card(reply, lead, outbound))
 
     parts.append(_costs_section(usage))
+    state_json = json.dumps(
+        {"pending": len(pending), "sent": sent_count, "replies": inbound_count}
+    ).replace("<", "\\u003c")
+    parts.append("<script>" + LIVE_SCRIPT.replace("__STATE__", state_json) + "</script>")
     parts.append("</main></body></html>")
     return HTMLResponse("\n".join(parts))
 
@@ -447,8 +633,9 @@ def _render(
 @router.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, notice: str | None = None, error: str | None = None):
     usage = request.app.state.usage.summary()
+    activity = request.app.state.activity.recent(20)
     with request.app.state.db.session() as session:
-        return _render(session, usage=usage, notice=notice, error=error)
+        return _render(session, usage=usage, activity=activity, notice=notice, error=error)
 
 
 @router.post("/dashboard/drafts/{draft_id}/approve")
