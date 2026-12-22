@@ -10,14 +10,22 @@ from app.qualifier import is_funding_story
 from app.scraper import fetch_article, parse_date, parse_feed
 from app.errors import SourceError
 
+SOURCE_TITLES = {
+    "tavily": "Tavily search",
+    "google_news": "Google News",
+    "techcrunch": "TechCrunch",
+    "inc42": "Inc42",
+}
+
 
 class SourceClient:
     """Fetches funding news from Tavily, Google News RSS, Inc42 and TechCrunch."""
 
-    def __init__(self, settings: Settings, http: httpx.Client, usage=None):
+    def __init__(self, settings: Settings, http: httpx.Client, usage=None, activity=None):
         self.settings = settings
         self.http = http
         self.usage = usage
+        self.activity = activity
 
     def fetch(self, source: str, query: str, limit: int) -> list[RawCandidate]:
         if source not in SOURCE_NAMES:
@@ -45,6 +53,9 @@ class SourceClient:
         # Judge the headline, not the excerpt. A product-launch story can mention
         # another company's funding round in its summary.
         funding = [c for c in candidates if is_funding_story(c.title)]
+        if self.activity is not None:
+            label = SOURCE_TITLES.get(source, source)
+            self.activity.add("source", f"{label} returned {len(funding)} funding stories")
         return funding[:limit]
 
     def _fetch_rss(

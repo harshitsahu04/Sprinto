@@ -20,11 +20,24 @@ from app.models import Draft, Lead, Message, utcnow
 class Workflow:
     """Human-gated outreach workflow: draft -> approve/edit or reject -> send -> CRM."""
 
-    def __init__(self, *, settings: Settings, drafting_agent: DraftingAgent, sender: Any, hubspot: Any):
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        drafting_agent: DraftingAgent,
+        sender: Any,
+        hubspot: Any,
+        activity: Any = None,
+    ):
         self.settings = settings
         self.drafting_agent = drafting_agent
         self.sender = sender
         self.hubspot = hubspot
+        self.activity = activity
+
+    def _log(self, kind: str, message: str) -> None:
+        if self.activity is not None:
+            self.activity.add(kind, message)
 
     def create_draft(self, session: Session, lead_id: str) -> Draft:
         lead = session.get(Lead, lead_id)
@@ -59,6 +72,7 @@ class Workflow:
         )
         session.add(draft)
         session.commit()
+        self._log("draft", f"Draft created for {lead.company_name}")
         return draft
 
     def approve(
@@ -134,6 +148,9 @@ class Workflow:
         draft.review_reason = (reason or "").strip() or None
         draft.reviewed_at = utcnow()
         session.commit()
+        lead = session.get(Lead, draft.lead_id)
+        company = lead.company_name if lead is not None else "lead"
+        self._log("draft", f"Draft rejected for {company}")
         return draft
 
     def _deliver(self, session: Session, draft: Draft, lead: Lead) -> tuple[Draft, Message]:
@@ -147,6 +164,7 @@ class Workflow:
             draft.status = "send_failed"
             draft.send_error = (str(exc) or exc.__class__.__name__)[:1000]
             session.commit()
+            self._log("error", f"Send failed for {lead.company_name}: {draft.send_error[:140]}")
             raise SendFailedError(draft.send_error, draft.id) from exc
 
         sent_at = utcnow()
@@ -168,6 +186,7 @@ class Workflow:
         )
         session.add(message)
         session.commit()
+        self._log("send", f"Email sent for {lead.company_name} to {draft.recipient_email}")
 
         message = self.sync_crm(session, message.id, raise_errors=False)
         return draft, message
@@ -188,6 +207,7 @@ class Workflow:
             message.crm_status = "failed"
             message.crm_error = (str(exc) or exc.__class__.__name__)[:1000]
             session.commit()
+            self._log("error", f"HubSpot sync failed for {lead.company_name}: {message.crm_error[:140]}")
             if raise_errors:
                 raise HubSpotError(str(exc) or exc.__class__.__name__) from exc
             return message
@@ -198,4 +218,5 @@ class Workflow:
         message.hubspot_contact_id = refs.contact_id
         message.hubspot_email_id = refs.email_id
         session.commit()
+        self._log("crm", f"{lead.company_name} logged in HubSpot")
         return message

@@ -7,6 +7,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.activity import ActivityTracker
 from app.api import router
 from app.apollo import ApolloClient
 from app.config import Settings, get_settings
@@ -58,10 +59,13 @@ def create_app(
         )
 
     usage = UsageTracker(settings)
-    resolved_source_client = source_client or SourceClient(settings, http, usage=usage)
+    activity = ActivityTracker()
+    resolved_source_client = source_client or SourceClient(
+        settings, http, usage=usage, activity=activity
+    )
     resolved_sender = sender or build_sender(settings, http, usage=usage)
     resolved_hubspot = hubspot or HubSpotClient(settings, http, usage=usage)
-    resolved_apollo = apollo or ApolloClient(settings, http, usage=usage)
+    resolved_apollo = apollo or ApolloClient(settings, http, usage=usage, activity=activity)
     drafting_agent = DraftingAgent(settings)
     reply_agent = ReplyAgent(settings)
     workflow = Workflow(
@@ -69,6 +73,7 @@ def create_app(
         drafting_agent=drafting_agent,
         sender=resolved_sender,
         hubspot=resolved_hubspot,
+        activity=activity,
     )
 
     @asynccontextmanager
@@ -80,7 +85,7 @@ def create_app(
             and hasattr(resolved_sender, "list_unread")
         ):
             poll_task = asyncio.create_task(
-                _reply_poll_loop(database, resolved_sender, reply_agent, settings)
+                _reply_poll_loop(database, resolved_sender, reply_agent, settings, activity)
             )
         try:
             yield
@@ -107,6 +112,7 @@ def create_app(
     app.state.reply_agent = reply_agent
     app.state.workflow = workflow
     app.state.usage = usage
+    app.state.activity = activity
 
     @app.exception_handler(NotFoundError)
     async def not_found_handler(request: Request, exc: NotFoundError) -> JSONResponse:
@@ -153,12 +159,16 @@ def create_app(
     return app
 
 
-async def _reply_poll_loop(database: Database, sender, agent: ReplyAgent, settings: Settings) -> None:
+async def _reply_poll_loop(
+    database: Database, sender, agent: ReplyAgent, settings: Settings, activity=None
+) -> None:
     while True:
         try:
             def run_poll() -> None:
                 with database.session() as session:
-                    poll_gmail_replies(session, settings=settings, sender=sender, agent=agent)
+                    poll_gmail_replies(
+                        session, settings=settings, sender=sender, agent=agent, activity=activity
+                    )
 
             await asyncio.to_thread(run_poll)
         except asyncio.CancelledError:

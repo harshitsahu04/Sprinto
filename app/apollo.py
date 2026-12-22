@@ -48,11 +48,12 @@ class ApolloClient:
     search, then enriches that one person to get their work email.
     """
 
-    def __init__(self, settings: Settings, http: httpx.Client, usage=None):
+    def __init__(self, settings: Settings, http: httpx.Client, usage=None, activity=None):
         self.settings = settings
         self.http = http
         self.base_url = settings.apollo_base_url.rstrip("/")
         self.usage = usage
+        self.activity = activity
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         if not self.settings.apollo_api_key:
@@ -99,9 +100,13 @@ class ApolloClient:
         payload = self._post("/mixed_people/api_search", body)
         people = payload.get("people")
         if not isinstance(people, list):
+            if self.activity is not None:
+                self.activity.add("apollo", f"Apollo found no contacts at {domain}")
             return None
         candidates = [person for person in people if isinstance(person, dict)]
         if not candidates:
+            if self.activity is not None:
+                self.activity.add("apollo", f"Apollo found no contacts at {domain}")
             return None
 
         # Prefer a person Apollo says has an email on file.
@@ -135,6 +140,9 @@ class ApolloClient:
         )
         title = _clean_text(matched.get("title")) or _clean_text(chosen.get("title"))
         email = _clean_email(matched.get("email")) or _clean_email(chosen.get("email"))
+        if self.activity is not None:
+            who = " - ".join(part for part in (name, title) if part) or "a contact"
+            self.activity.add("apollo", f"Apollo matched {who} at {domain}")
         return ApolloContact(person_id=person_id, name=name, title=title, email=email)
 
 

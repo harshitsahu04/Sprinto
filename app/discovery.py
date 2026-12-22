@@ -41,6 +41,7 @@ def discover_leads(
     now: datetime | None = None,
     qualify_threshold: int = 70,
     review_threshold: int = 40,
+    activity: Any = None,
 ) -> DiscoverResult:
     for name in source_names:
         if name not in SOURCE_NAMES:
@@ -51,7 +52,10 @@ def discover_leads(
         try:
             candidates = source_client.fetch(source, query, limit_per_source)
         except Exception as exc:  # A broken source must not stop the other sources.
-            result.errors.append(DiscoverError(source=source, message=str(exc) or exc.__class__.__name__))
+            message = str(exc) or exc.__class__.__name__
+            result.errors.append(DiscoverError(source=source, message=message))
+            if activity is not None:
+                activity.add("error", f"Source {source} failed: {message[:160]}")
             continue
 
         for candidate in candidates:
@@ -100,6 +104,13 @@ def discover_leads(
                 result.needs_review += 1
             else:
                 result.dropped += 1
+            if activity is not None:
+                status_label = qualification.status.replace("_", " ")
+                activity.add(
+                    "lead",
+                    f"New lead: {qualification.company_name} "
+                    f"({status_label}, fit {qualification.fit_score})",
+                )
 
     session.commit()
     return result
