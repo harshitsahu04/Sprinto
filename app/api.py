@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.apollo import enrich_lead_with_apollo
@@ -25,6 +25,9 @@ from app.schemas import (
     DraftOut,
     LeadOut,
     LeadPatch,
+    LiveEventOut,
+    LiveOut,
+    LiveStatsOut,
     MessageOut,
     PollRepliesResponse,
     RejectRequest,
@@ -56,6 +59,38 @@ def health() -> dict[str, str]:
 def get_costs(request: Request) -> CostSummaryOut:
     """Estimated API usage and cost since the service started."""
     return CostSummaryOut.model_validate(request.app.state.usage.summary())
+
+
+@router.get("/api/live", response_model=LiveOut)
+def get_live(request: Request, session: SessionDep) -> LiveOut:
+    """Live counts, costs and recent activity for the dashboard."""
+    pending = (
+        session.scalar(
+            select(func.count()).select_from(Draft).where(Draft.status == "pending_approval")
+        )
+        or 0
+    )
+    sent = session.scalar(select(func.count()).select_from(Message)) or 0
+    replies = (
+        session.scalar(
+            select(func.count())
+            .select_from(ConversationReply)
+            .where(ConversationReply.direction == "inbound")
+        )
+        or 0
+    )
+    costs = request.app.state.usage.summary()
+    return LiveOut(
+        stats=LiveStatsOut(
+            pending=pending,
+            sent=sent,
+            replies=replies,
+            total_usd=costs["total_usd"],
+            total_calls=costs["total_calls"],
+        ),
+        costs=CostSummaryOut.model_validate(costs),
+        events=[LiveEventOut.model_validate(event) for event in request.app.state.activity.recent(20)],
+    )
 
 
 def _shortlist_and_draft(
@@ -104,6 +139,7 @@ def run_demo(
         fetch_articles=payload.fetch_articles,
         qualify_threshold=settings.qualify_threshold,
         review_threshold=settings.review_threshold,
+        activity=request.app.state.activity,
     )
     leads, drafts, skipped = _shortlist_and_draft(
         request, session, limit=payload.shortlist_limit, draft=payload.draft
@@ -139,6 +175,7 @@ def discover(request: Request, payload: DiscoverRequest, session: SessionDep) ->
         fetch_articles=payload.fetch_articles,
         qualify_threshold=settings.qualify_threshold,
         review_threshold=settings.review_threshold,
+        activity=request.app.state.activity,
     )
     return DiscoverResponse(
         fetched=result.fetched,
@@ -287,6 +324,7 @@ def receive_reply(payload: ReplyIn, request: Request, session: SessionDep) -> Re
         message_id=payload.message_id,
         provider="webhook",
         provider_message_id=payload.provider_message_id or "",
+        activity=request.app.state.activity,
     )
     return ReplyPairOut(
         inbound=ReplyOut.model_validate(inbound),
@@ -301,6 +339,7 @@ def poll_replies(request: Request, session: SessionDep) -> PollRepliesResponse:
         settings=request.app.state.settings,
         sender=request.app.state.sender,
         agent=request.app.state.reply_agent,
+        activity=request.app.state.activity,
     )
     return PollRepliesResponse(
         processed=len(pairs),

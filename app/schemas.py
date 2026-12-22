@@ -245,3 +245,24 @@ class CostSummaryOut(BaseModel):
     total_calls: int
     providers: list[CostProviderOut]
     pricing: dict[str, float]
+
+
+class LiveEventOut(BaseModel):
+    id: int
+    at: str
+    kind: str
+    message: str
+
+
+class LiveStatsOut(BaseModel):
+    pending: int
+    sent: int
+    replies: int
+    total_usd: float
+    total_calls: int
+
+
+class LiveOut(BaseModel):
+    stats: LiveStatsOut
+    costs: CostSummaryOut
+    events: list[LiveEventOut]
