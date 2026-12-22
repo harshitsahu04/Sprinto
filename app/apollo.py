@@ -48,10 +48,11 @@ class ApolloClient:
     search, then enriches that one person to get their work email.
     """
 
-    def __init__(self, settings: Settings, http: httpx.Client):
+    def __init__(self, settings: Settings, http: httpx.Client, usage=None):
         self.settings = settings
         self.http = http
         self.base_url = settings.apollo_base_url.rstrip("/")
+        self.usage = usage
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         if not self.settings.apollo_api_key:
@@ -69,6 +70,15 @@ class ApolloClient:
             raise SourceError(f"apollo source failed: {exc}") from exc
         if not isinstance(payload, dict):
             raise SourceError("apollo source returned an unexpected response")
+        if self.usage is not None:
+            if path.endswith("/people/match"):
+                # Apollo charges for people enrichment only when data is found.
+                credits = 1.0 if isinstance(payload.get("person"), dict) else 0.0
+                self.usage.record("apollo", "people_match", credits=credits)
+            elif path.endswith("/mixed_people/api_search"):
+                self.usage.record("apollo", "people_search")
+            else:
+                self.usage.record("apollo", "request")
         return payload
 
     def _titles(self) -> list[str]:

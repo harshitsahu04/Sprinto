@@ -26,11 +26,12 @@ class HubSpotRefs:
 class HubSpotClient:
     """Minimal HubSpot CRM client: company, contact, and logged email activity."""
 
-    def __init__(self, settings: Settings, http: httpx.Client):
+    def __init__(self, settings: Settings, http: httpx.Client, usage=None):
         self.settings = settings
         self.http = http
         self.base_url = settings.hubspot_base_url.rstrip("/")
         self.version = settings.hubspot_api_version
+        self.usage = usage
 
     def _object_path(self, object_type: str) -> str:
         return f"/crm/objects/{self.version}/{object_type}"
@@ -47,6 +48,8 @@ class HubSpotClient:
             response = self.http.request(method, url, headers=headers, json=json_body)
         except httpx.HTTPError as exc:
             raise HubSpotError(f"HubSpot {method} {path} request failed: {exc}") from exc
+        if self.usage is not None:
+            self.usage.record("hubspot", "crm_request")
         if response.status_code >= 400:
             detail = response.text[:500]
             try:

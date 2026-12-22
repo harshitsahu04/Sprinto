@@ -52,9 +52,10 @@ class OutboxSender:
 class GmailSender:
     """Sends one-to-one mail through the Gmail API with an OAuth refresh token."""
 
-    def __init__(self, settings: Settings, http: httpx.Client):
+    def __init__(self, settings: Settings, http: httpx.Client, usage=None):
         self.settings = settings
         self.http = http
+        self.usage = usage
 
     def _access_token(self) -> str:
         required = {
@@ -104,6 +105,8 @@ class GmailSender:
             )
         except httpx.HTTPError as exc:
             raise SendError(f"Gmail send failed: {exc}") from exc
+        if self.usage is not None:
+            self.usage.record("gmail", "send_message")
         if response.status_code >= 400:
             raise SendError(f"Gmail send failed with {response.status_code}: {response.text[:300]}")
         try:
@@ -129,6 +132,8 @@ class GmailSender:
             )
         except httpx.HTTPError as exc:
             raise SendError(f"Gmail read failed: {exc}") from exc
+        if self.usage is not None:
+            self.usage.record("gmail", "read_message")
         if response.status_code >= 400:
             raise SendError(f"Gmail read failed with {response.status_code}: {response.text[:300]}")
         try:
@@ -214,13 +219,15 @@ class GmailSender:
             )
         except httpx.HTTPError as exc:
             raise SendError(f"Gmail mark-read failed: {exc}") from exc
+        if self.usage is not None:
+            self.usage.record("gmail", "mark_read")
         if response.status_code >= 400:
             raise SendError(
                 f"Gmail mark-read failed with {response.status_code}: {response.text[:300]}"
             )
 
 
-def build_sender(settings: Settings, http: httpx.Client) -> EmailSender:
+def build_sender(settings: Settings, http: httpx.Client, usage=None) -> EmailSender:
     if settings.email_transport == "gmail":
-        return GmailSender(settings, http)
+        return GmailSender(settings, http, usage=usage)
     return OutboxSender(settings, http)
