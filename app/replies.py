@@ -154,6 +154,7 @@ def handle_inbound_reply(
     message_id: str | None = None,
     provider: str = "webhook",
     provider_message_id: str = "",
+    activity: Any = None,
 ) -> tuple[ConversationReply, ConversationReply | None]:
     """Store one prospect reply and send an autonomous response to the fixed inbox."""
     if provider_message_id:
@@ -200,6 +201,11 @@ def handle_inbound_reply(
     )
     session.add(inbound)
     session.commit()
+    if activity is not None:
+        activity.add(
+            "reply",
+            f"Reply from {inbound.from_email} ({content.intent.replace('_', ' ')})",
+        )
 
     # Loop protection: stop auto-replying after the configured number of turns.
     if not content.should_send or previous >= settings.reply_max_turns:
@@ -212,6 +218,8 @@ def handle_inbound_reply(
             body=content.body,
         )
     except Exception as exc:
+        if activity is not None:
+            activity.add("error", f"Auto-reply send failed: {str(exc)[:140]}")
         raise SendError(f"Auto-reply send failed: {exc}") from exc
 
     outbound = ConversationReply(
@@ -229,6 +237,8 @@ def handle_inbound_reply(
     )
     session.add(outbound)
     session.commit()
+    if activity is not None:
+        activity.add("send", f"Auto-reply sent to {FIXED_RECIPIENT}")
     return inbound, outbound
 
 
@@ -238,6 +248,7 @@ def poll_gmail_replies(
     settings: Settings,
     sender: Any,
     agent: ReplyAgent,
+    activity: Any = None,
 ) -> list[tuple[ConversationReply, ConversationReply | None]]:
     """Read unread Gmail messages and answer real prospect replies."""
     if not hasattr(sender, "list_unread"):
@@ -291,6 +302,7 @@ def poll_gmail_replies(
                 message_id=message.id,
                 provider="gmail",
                 provider_message_id=provider_message_id,
+                activity=activity,
             )
         except SendError:
             raise
