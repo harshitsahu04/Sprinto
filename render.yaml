@@ -2,14 +2,10 @@ services:
   - type: web
     name: sprinto-outbound-backend
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /health
     autoDeploy: true
     envVars:
-      - key: DATABASE_URL
-        value: sqlite:////var/data/app.db
-      - key: OUTBOX_DIR
-        value: /var/data/outbox
       - key: CALENDAR_BOOKING_URL
         value: https://calendly.com/harshitsahu-github/30min
       - key: EMAIL_TRANSPORT
@@ -30,7 +26,3 @@ services:
         sync: false
       - key: GMAIL_REFRESH_TOKEN
         sync: false
-    disk:
-      name: sprinto-data
-      mountPath: /var/data
-      sizeGB: 1
