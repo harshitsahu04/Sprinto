@@ -18,6 +18,9 @@ class Settings(BaseSettings):
 
     # Lead sources
     tavily_api_key: str = ""
+    # Estimated API list prices (USD per credit) used by the cost metric.
+    tavily_credit_usd: float = 0.008
+    apollo_credit_usd: float = 0.02
     tavily_api_url: str = "https://api.tavily.com/search"
     techcrunch_rss_url: str = "https://techcrunch.com/feed/"
     inc42_rss_url: str = "https://inc42.com/feed/"

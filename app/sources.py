@@ -14,9 +14,10 @@ from app.errors import SourceError
 class SourceClient:
     """Fetches funding news from Tavily, Google News RSS, Inc42 and TechCrunch."""
 
-    def __init__(self, settings: Settings, http: httpx.Client):
+    def __init__(self, settings: Settings, http: httpx.Client, usage=None):
         self.settings = settings
         self.http = http
+        self.usage = usage
 
     def fetch(self, source: str, query: str, limit: int) -> list[RawCandidate]:
         if source not in SOURCE_NAMES:
@@ -51,6 +52,8 @@ class SourceClient:
     ) -> list[RawCandidate]:
         try:
             response = self.http.get(url, params=params)
+            if self.usage is not None:
+                self.usage.record("web", "rss_feed")
             response.raise_for_status()
             return parse_feed(response.text, source=source)
         except (httpx.HTTPError, ValueError) as exc:
@@ -75,6 +78,8 @@ class SourceClient:
             payload: Any = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise SourceError(f"tavily source failed: {exc}") from exc
+        if self.usage is not None:
+            self.usage.record("tavily", "search_basic", credits=1.0)
 
         results = payload.get("results", []) if isinstance(payload, dict) else []
         candidates: list[RawCandidate] = []
@@ -104,6 +109,8 @@ class SourceClient:
             )
         except (httpx.HTTPError, ValueError):
             return candidate
+        if self.usage is not None:
+            self.usage.record("web", "article_fetch")
         candidate.article_text = article.text or candidate.article_text
         candidate.final_url = article.final_url
         candidate.links = article.links

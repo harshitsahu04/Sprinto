@@ -26,6 +26,7 @@ from app.replies import ReplyAgent, poll_gmail_replies
 from app.hubspot import HubSpotClient
 from app.senders import build_sender
 from app.sources import SourceClient
+from app.usage import UsageTracker
 from app.workflow import Workflow
 
 
@@ -56,10 +57,11 @@ def create_app(
             headers={"User-Agent": settings.user_agent},
         )
 
-    resolved_source_client = source_client or SourceClient(settings, http)
-    resolved_sender = sender or build_sender(settings, http)
-    resolved_hubspot = hubspot or HubSpotClient(settings, http)
-    resolved_apollo = apollo or ApolloClient(settings, http)
+    usage = UsageTracker(settings)
+    resolved_source_client = source_client or SourceClient(settings, http, usage=usage)
+    resolved_sender = sender or build_sender(settings, http, usage=usage)
+    resolved_hubspot = hubspot or HubSpotClient(settings, http, usage=usage)
+    resolved_apollo = apollo or ApolloClient(settings, http, usage=usage)
     drafting_agent = DraftingAgent(settings)
     reply_agent = ReplyAgent(settings)
     workflow = Workflow(
@@ -104,6 +106,7 @@ def create_app(
     app.state.apollo = resolved_apollo
     app.state.reply_agent = reply_agent
     app.state.workflow = workflow
+    app.state.usage = usage
 
     @app.exception_handler(NotFoundError)
     async def not_found_handler(request: Request, exc: NotFoundError) -> JSONResponse:
