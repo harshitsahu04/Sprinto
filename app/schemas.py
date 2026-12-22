@@ -222,3 +222,26 @@ class ReplyPairOut(BaseModel):
 class PollRepliesResponse(BaseModel):
     processed: int
     replies: list[ReplyPairOut]
+
+
+class CostOperationOut(BaseModel):
+    operation: str
+    calls: int
+
+
+class CostProviderOut(BaseModel):
+    provider: str
+    label: str
+    note: str
+    calls: int
+    credits: float
+    cost_usd: float
+    operations: list[CostOperationOut]
+
+
+class CostSummaryOut(BaseModel):
+    currency: str = "USD"
+    total_usd: float
+    total_calls: int
+    providers: list[CostProviderOut]
+    pricing: dict[str, float]

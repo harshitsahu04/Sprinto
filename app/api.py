@@ -16,6 +16,7 @@ from app.shortlist import shortlist_leads
 from app.schemas import (
     ApproveRequest,
     ApproveResponse,
+    CostSummaryOut,
     DiscoverErrorOut,
     DiscoverRequest,
     DemoRunRequest,
@@ -49,6 +50,12 @@ SessionDep = Annotated[Session, Depends(get_session)]
 @router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.get("/api/costs", response_model=CostSummaryOut)
+def get_costs(request: Request) -> CostSummaryOut:
+    """Estimated API usage and cost since the service started."""
+    return CostSummaryOut.model_validate(request.app.state.usage.summary())
 
 
 def _shortlist_and_draft(
